@@ -1,0 +1,41 @@
+// routes/login.routes.js
+
+const express = require('express');
+const router = express.Router();
+const db = require('../db'); // Adjust path to your db.js file
+
+router.post('/', async (req, res) => {  // Changed from '/login' to '/'
+  const { employeeId, password } = req.body;
+
+  if (!employeeId || !password) {
+    return res.status(400).json({ success: false, message: 'Missing employee ID or password' });
+  }
+
+  try {
+    const [rows] = await db.execute(
+      'SELECT * FROM users WHERE id = ? AND password = ?',
+      [employeeId, password]
+    );
+
+    if (rows.length === 0) {
+      return res.status(401).json({ success: false, message: 'Invalid credentials' });
+    }
+
+    const user = rows[0];
+
+//    if (!user.email_verified) {
+     // return res.status(403).json({ success: false, message: 'Email not verified' });
+   // }
+
+    // Remove password before sending user data
+    delete user.password;
+
+    return res.json({ success: true, message: 'Login successful', user });
+  } catch (error) {
+    console.error('Login error:', error);
+    return res.status(500).json({ success: false, message: 'Server error', error: error.message });
+  }
+});
+
+module.exports = router;
+
