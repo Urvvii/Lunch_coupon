@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'update_full_menu_page.dart';
 import 'fruit_lunch_orders_page.dart';
 import 'food_lunch_orders_page.dart';
@@ -8,6 +7,9 @@ import 'snacks_orders_page.dart';
 import 'snack_requests_page.dart';
 import 'admin_pending_requests_page.dart';
 import 'login_page.dart';
+import 'auth_service.dart';
+import 'admin_orders_page.dart';
+
 
 class AdminPage extends StatelessWidget {
   final String adminName;
@@ -64,7 +66,7 @@ class AdminPage extends StatelessWidget {
                 _buildButton(
                   context,
                   icon: Icons.edit,
-                  label: "Today's Menu",
+                  label: "Set Today's Menu",
                   onTap: () =>
                       Navigator.push(
                         context,
@@ -75,7 +77,7 @@ class AdminPage extends StatelessWidget {
                 _buildButton(
                   context,
                   icon: Icons.local_grocery_store,
-                  label: "View Fruit Lunch Orders",
+                  label: "View Lunch Orders",
                   onTap: () =>
                       Navigator.push(
                         context,
@@ -85,19 +87,8 @@ class AdminPage extends StatelessWidget {
                 ),
                 _buildButton(
                   context,
-                  icon: Icons.restaurant_menu,
-                  label: "View Food Lunch Orders",
-                  onTap: () =>
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => const FoodLunchOrdersPage()),
-                      ),
-                ),
-                _buildButton(
-                  context,
                   icon: Icons.qr_code_scanner,
-                  label: "Buy Lunch & Show QR",
+                  label: "Scan QR",
                   onTap: () =>
                       Navigator.push(
                         context,
@@ -108,19 +99,8 @@ class AdminPage extends StatelessWidget {
                 ),
                 _buildButton(
                   context,
-                  icon: Icons.fastfood,
-                  label: "Snacks Order",
-                  onTap: () =>
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => const SnacksOrdersPage()),
-                      ),
-                ),
-                _buildButton(
-                  context,
                   icon: Icons.inbox,
-                  label: "Snack Order Status",
+                  label: "Snack Orders",
                   onTap: () =>
                       Navigator.push(
                         context,
@@ -139,20 +119,23 @@ class AdminPage extends StatelessWidget {
                             builder: (_) => const AdminPendingRequestsPage()),
                       ),
                 ),
-                _buildButton(
-                  context,
-                  icon: Icons.logout,
-                  label: "Logout",
-                  onTap: () async {
-                    await FirebaseAuth.instance.signOut();
-                    Navigator.pushAndRemoveUntil(
-                      context,
-                      MaterialPageRoute(builder: (_) => const LoginPage()),
-                          (route) => false,
-                    );
-                  },
-                  isLogout: true,
-                ),
+              _buildButton(
+                context,
+                icon: Icons.logout,
+                label: "Logout",
+                onTap: () {
+                  // 🔥 Clear auth state
+                  AuthService.logout();
+
+                  // 🔥 Go to login and remove back stack
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(builder: (_) => const LoginPage()),
+                        (route) => false,
+                  );
+                },
+                isLogout: true,
+              ),
               ],
             ),
           ),

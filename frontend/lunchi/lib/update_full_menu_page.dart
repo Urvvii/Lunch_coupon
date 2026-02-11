@@ -1,3 +1,5 @@
+//update_full_menu_page.dart
+
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
@@ -15,52 +17,109 @@ class _UpdateFullMenuPageState extends State<UpdateFullMenuPage> {
   final TextEditingController fruitController = TextEditingController();
   bool isLoading = true;
 
-  final Color accentOrange = const Color(0xFFFF715B);
-  final Color backgroundColor = const Color(0xFFFFF7ED);
-
   @override
   void initState() {
     super.initState();
-    loadExistingMenu();
+    loadMenus();
   }
 
-  String getTodayDate() {
-    final now = DateTime.now();
-    return "${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}";
+  @override
+  void dispose() {
+    foodController.dispose();
+    fruitController.dispose();
+    super.dispose();
   }
 
-  Future<void> loadExistingMenu() async {
+  String today() {
+    final d = DateTime.now();
+    return "${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}";
+  }
+
+  bool _looksLikeHtml(String body) {
+    final t = body.trimLeft().toLowerCase();
+    return t.startsWith('<!doctype') || t.startsWith('<html') || t.startsWith('<');
+  }
+
+  dynamic _safeJsonDecode(String body) {
+    if (_looksLikeHtml(body)) return null;
+    final t = body.trimLeft();
+    if (!(t.startsWith('{') || t.startsWith('['))) return null;
     try {
-      final today = getTodayDate();
+      return jsonDecode(body);
+    } catch (_) {
+      return null;
+    }
+  }
 
-      final foodRes = await http.get(Uri.parse('${AppConfig.menuEndpoint}?date=$today&type=food'));
-      final fruitRes = await http.get(Uri.parse('${AppConfig.menuEndpoint}?date=$today&type=fruit'));
+  /// Accepts either:
+  /// - Map { items:[...] } / { fruits:[...] }
+  /// - List [ { items:[...] } ] / [ { fruits:[...] } ]
+  List<String> _extractStringList(dynamic decoded, String key) {
+    if (decoded == null) return [];
+
+    if (decoded is Map) {
+      final v = decoded[key];
+      if (v is List) return v.map((e) => e.toString()).toList();
+      return [];
+    }
+
+    if (decoded is List && decoded.isNotEmpty) {
+      final first = decoded.first;
+      if (first is Map) {
+        final v = first[key];
+        if (v is List) return v.map((e) => e.toString()).toList();
+      }
+      return [];
+    }
+
+    return [];
+  }
+
+  Future<void> loadMenus() async {
+    try {
+      // Keep your endpoints same; just add Accept header and safe decode.
+      final foodRes = await http.get(
+        Uri.parse("${AppConfig.apiBaseUrl}/api/menu/food"),
+        headers: const {'Accept': 'application/json'},
+      );
+
+      final fruitRes = await http.get(
+        Uri.parse("${AppConfig.apiBaseUrl}/api/menu/fruit"),
+        headers: const {'Accept': 'application/json'},
+      );
 
       if (foodRes.statusCode == 200) {
-        final foodData = jsonDecode(foodRes.body);
-        final foodList = List<String>.from(foodData['items'] ?? []);
-        foodController.text = foodList.join(', ');
+        final foodDecoded = _safeJsonDecode(foodRes.body);
+        final items = _extractStringList(foodDecoded, 'items');
+        if (items.isNotEmpty) {
+          foodController.text = items.join(', ');
+        }
+      } else {
+        debugPrint("Food menu HTTP ${foodRes.statusCode}: ${foodRes.body}");
       }
 
       if (fruitRes.statusCode == 200) {
-        final fruitData = jsonDecode(fruitRes.body);
-        final fruitList = List<String>.from(fruitData['items'] ?? []);
-        fruitController.text = fruitList.join(', ');
+        final fruitDecoded = _safeJsonDecode(fruitRes.body);
+        // some backends use "items" for fruit too; keep primary as 'fruits'
+        final fruits = _extractStringList(fruitDecoded, 'fruits');
+        if (fruits.isNotEmpty) {
+          fruitController.text = fruits.join(', ');
+        } else {
+          // fallback if backend returns {items:[...]}
+          final fallback = _extractStringList(fruitDecoded, 'items');
+          if (fallback.isNotEmpty) fruitController.text = fallback.join(', ');
+        }
+      } else {
+        debugPrint("Fruit menu HTTP ${fruitRes.statusCode}: ${fruitRes.body}");
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("❌ Failed to load menu: $e")),
-        );
-      }
+      debugPrint("Load error: $e");
     } finally {
       if (mounted) setState(() => isLoading = false);
     }
   }
 
-  Future<void> updateMenus() async {
-    final today = getTodayDate();
-
+  Future<void> saveMenus() async {
     final foodItems = foodController.text
         .split(',')
         .map((e) => e.trim())
@@ -73,157 +132,99 @@ class _UpdateFullMenuPageState extends State<UpdateFullMenuPage> {
         .where((e) => e.isNotEmpty)
         .toList();
 
-    if (foodItems.isEmpty && fruitItems.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("⚠️ Please add at least one food or fruit item.")),
-      );
-      return;
-    }
-
     try {
       if (foodItems.isNotEmpty) {
-        await http.post(
-          Uri.parse(AppConfig.updateMenuEndpoint),
-          headers: {'Content-Type': 'application/json'},
+        final res = await http.post(
+          Uri.parse("${AppConfig.apiBaseUrl}/api/menu/food"),
+          headers: const {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+          },
           body: jsonEncode({
-            'date': today,
-            'lunchType': 'food',
-            'items': foodItems,
+            "menu_date": today(),
+            "items": foodItems,
           }),
         );
+
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          throw Exception("Food save failed (HTTP ${res.statusCode})");
+        }
       }
 
       if (fruitItems.isNotEmpty) {
-        await http.post(
-          Uri.parse(AppConfig.updateMenuEndpoint),
-          headers: {'Content-Type': 'application/json'},
+        final res = await http.post(
+          Uri.parse("${AppConfig.apiBaseUrl}/api/menu/fruit"),
+          headers: const {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+          },
           body: jsonEncode({
-            'date': today,
-            'lunchType': 'fruit',
-            'items': fruitItems,
+            "menu_date": today(),
+            "fruits": fruitItems,
           }),
         );
+
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          throw Exception("Fruit save failed (HTTP ${res.statusCode})");
+        }
       }
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("✅ Menu updated successfully!")),
-      );
-      Navigator.pop(context);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("✅ Menu saved successfully")),
+        );
+        Navigator.pop(context);
+      }
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("❌ Update failed: $e")),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("❌ Failed to save: $e")),
+        );
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: backgroundColor,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        centerTitle: true,
-        title: const Text(
-          "Update Today's Menu",
-          style: TextStyle(
-            fontFamily: 'PlayfairDisplay',
-            fontWeight: FontWeight.bold,
-            fontSize: 24,
-            color: Color(0xFFFF715B),
-            letterSpacing: 1.5,
-          ),
-        ),
-      ),
+      appBar: AppBar(title: const Text("Update Today's Menu")),
       body: isLoading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFFFF715B)))
-          : SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 36),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                "🍱 Food Menu",
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 20,
-                  fontFamily: 'PlayfairDisplay',
-                  color: accentOrange,
-                  letterSpacing: 1,
-                ),
+          ? const Center(child: CircularProgressIndicator())
+          : Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text("Food Menu"),
+            const SizedBox(height: 8),
+            TextField(
+              controller: foodController,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                hintText: "Rice, Dal, Paneer",
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: foodController,
-                maxLines: 3,
-                style: const TextStyle(color: Colors.black, fontSize: 16),
-                decoration: InputDecoration(
-                  filled: true,
-                  fillColor: Colors.white.withOpacity(0.95),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(20),
-                    borderSide: BorderSide.none,
-                  ),
-                  hintText: 'e.g. Rice, Dal, Paneer, Roti',
-                  hintStyle: const TextStyle(color: Colors.grey),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                ),
+            ),
+            const SizedBox(height: 20),
+            const Text("Fruit Menu"),
+            const SizedBox(height: 8),
+            TextField(
+              controller: fruitController,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                hintText: "Apple, Banana",
               ),
-              const SizedBox(height: 32),
-              Text(
-                "🍓 Fruit Menu",
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 20,
-                  fontFamily: 'PlayfairDisplay',
-                  color: accentOrange,
-                  letterSpacing: 1,
-                ),
+            ),
+            const SizedBox(height: 30),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: saveMenus,
+                child: const Text("Save Menu"),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: fruitController,
-                maxLines: 2,
-                style: const TextStyle(color: Colors.black, fontSize: 16),
-                decoration: InputDecoration(
-                  filled: true,
-                  fillColor: Colors.white.withOpacity(0.95),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(20),
-                    borderSide: BorderSide.none,
-                  ),
-                  hintText: 'e.g. Apple, Banana, Orange',
-                  hintStyle: const TextStyle(color: Colors.grey),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                ),
-              ),
-              const SizedBox(height: 40),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: updateMenus,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: accentOrange,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-                    elevation: 8,
-                    shadowColor: accentOrange.withOpacity(0.6),
-                  ),
-                  child: const Text(
-                    "💾 Save Both Menus",
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                      fontFamily: 'Roboto',
-                      color: Colors.white,
-                      letterSpacing: 1.2,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

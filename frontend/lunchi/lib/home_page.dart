@@ -4,7 +4,7 @@ import 'dart:convert';
 
 import 'config.dart';
 import 'login_page.dart';
-import 'today_menu.dart';
+import 'todays_menu.dart';
 import 'qr_buy_lunch_page.dart';
 import 'snack_order_employee.dart';
 import 'coupon_count.dart';
@@ -87,8 +87,8 @@ class _LunchifyHomePageState extends State<LunchifyHomePage>
 
   @override
   Widget build(BuildContext context) {
-    final accentOrange = const Color(0xFFFF715B);
-    final darkGray = const Color(0xFF222222);
+    const accentOrange = Color(0xFFFF715B);
+    const darkGray = Color(0xFF222222);
 
     return Scaffold(
       backgroundColor: const Color(0xFFFFF7ED), // subtle warm tone
@@ -118,7 +118,7 @@ class _LunchifyHomePageState extends State<LunchifyHomePage>
                   children: [
                     Text(
                       "Hi, ${widget.employeeName}",
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 34,
                         fontWeight: FontWeight.w900,
                         color: darkGray,
@@ -156,7 +156,7 @@ class _LunchifyHomePageState extends State<LunchifyHomePage>
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (_) => CouponCount(employeeId: widget.employeeId),
+                          builder: (_) => CouponStatusPage(employeeId: widget.employeeId),
                         ),
                       ),
                       gradientColors: [accentOrange, Colors.deepOrangeAccent],
@@ -179,7 +179,7 @@ class _LunchifyHomePageState extends State<LunchifyHomePage>
 
                     _animatedButton(
                       icon: Icons.fastfood,
-                      label: "Snacks Order",
+                      label: "Order Snacks",
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(
@@ -191,7 +191,7 @@ class _LunchifyHomePageState extends State<LunchifyHomePage>
 
                     _animatedButton(
                       icon: Icons.receipt_long,
-                      label: "Snack Order Status",
+                      label: "Order Status",
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(

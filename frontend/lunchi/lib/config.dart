@@ -1,35 +1,62 @@
 class AppConfig {
-  static const bool useNgrok = false;
+  static const String apiBaseUrl = 'http://172.16.19.193:3001';
 
-  // ✅ Updated with your Mac's IP for SJVNWiFi
-  static const String _localBaseUrl = 'http://172.16.19.193:3001';
-
-  static String get apiBaseUrl => _localBaseUrl;
-
-  // --- Auth Endpoints ---
+  // ---------- AUTH ----------
   static String get login => '$apiBaseUrl/api/auth/login';
   static String get register => '$apiBaseUrl/api/auth/register';
-  static String checkId(String empId) => '$apiBaseUrl/api/auth/check-id/$empId';
+  static String checkId(String empId) =>
+      '$apiBaseUrl/api/auth/check-id/$empId';
+  static String get loginRequest =>
+      '$apiBaseUrl/api/auth/login-request';
+  static String get verifyOtp =>
+      '$apiBaseUrl/api/auth/verify-otp';
 
-  // --- QR & Menu Endpoints ---
-  static String get generateQr => '$apiBaseUrl/api/qr/generate-qr';
-  static String get scanQr => '$apiBaseUrl/api/qr/scan';
-  static String get menuEndpoint => '$apiBaseUrl/api/menu/menu';
-  static String get updateMenuEndpoint => '$apiBaseUrl/api/menu/menu/update';
+  // ---------- MENU ----------
+  static String foodMenuByDate(String date) =>
+      '$apiBaseUrl/api/menu/food?date=$date';
+
+  static String fruitMenuByDate(String date) =>
+      '$apiBaseUrl/api/menu/fruit?date=$date';
+
+  static String get rooms => '$apiBaseUrl/api/rooms';
+
+  static String snacksMenu(String date, String session) =>
+      '$apiBaseUrl/api/menu/snacks?date=$date&session=$session';
+
   static String get snacks => '$apiBaseUrl/api/snacks';
 
-  // --- Lunch & Fruit Order Endpoints ---
-  static String get orderFruitLunch => '$apiBaseUrl/api/fruit-lunch-orders/order-fruit-lunch';
-  static String get fruitLunchOrders => '$apiBaseUrl/api/fruit-lunch-orders';
-  static String get foodLunchOrders  => '$apiBaseUrl/api/food-lunch-orders';
+  // ---------- MENU SAVE (ADMIN) ----------
+  static String get saveFoodMenu =>
+      '$apiBaseUrl/api/menu/food';
 
-  // ✅ FIX: These were missing and causing your build errors
-  static String get fruitLunchOrdersDetails => '$apiBaseUrl/api/fruit-lunch-orders/requests';
-  static String get foodLunchOrdersDetails  => '$apiBaseUrl/api/food-lunch-orders/requests';
+  static String get saveFruitMenu =>
+      '$apiBaseUrl/api/menu/fruit';
 
-  // --- Admin & Support Endpoints ---
-  static String get snackOrders => '$apiBaseUrl/api/snack-orders';
-  static String get resetFoodLunchOrders => '$apiBaseUrl/api/food-lunch-orders/reset';
-  static String checkFoodLunchOrder = '$apiBaseUrl/api/food-lunch-orders/checkFoodLunchOrder';
-  static String couponsFor(String employeeId) => '$apiBaseUrl/api/coupons/$employeeId';
+  static String get saveSnacksMenu =>
+      '$apiBaseUrl/api/menu/snacks';
+
+
+  // ---------- QR ----------
+  static String get generateQr =>
+      '$apiBaseUrl/api/qr/generate-qr';
+
+  // ---------- FRUIT LUNCH ----------
+  static String get fruitLunchOrdersDetails =>
+      '$apiBaseUrl/api/fruit-lunch/requests';
+
+  // ---------- FOOD LUNCH ----------
+  static String get foodLunchOrders =>
+      '$apiBaseUrl/api/food-lunch';
+
+  static String get foodLunchOrdersDetails =>
+      '$apiBaseUrl/api/food-lunch/requests';
+
+  // ---------- SNACK ORDERS ----------
+  static String get snackOrders =>
+      '$apiBaseUrl/api/snack-orders';
+
+  // ---------- SNACK ITEMS ----------
+  static String get activeSnacksItems =>
+      '$apiBaseUrl/api/snacks/active';
+
 }

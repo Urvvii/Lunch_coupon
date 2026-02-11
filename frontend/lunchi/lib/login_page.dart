@@ -1,13 +1,17 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'package:google_sign_in/google_sign_in.dart';
+import 'package:google_fonts/google_fonts.dart';
+
 import 'admin_page.dart';
 import 'home_page.dart';
 import 'signup_page.dart';
 import 'forgot_password_page.dart';
-import 'auth_service.dart'; // Store token and user info
-import 'config.dart'; // Global API URL
+import 'auth_service.dart';
+import 'config.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -17,13 +21,20 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
-  final TextEditingController employeeIdController = TextEditingController();
-  final TextEditingController passwordController = TextEditingController();
+  final employeeIdController = TextEditingController();
+  final passwordController = TextEditingController();
+
   bool isLoading = false;
+  static const sjvnBlue = Color(0xFF0A4DA2);
 
   void _showError(String message) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: Colors.red),
+      SnackBar(
+        content: Text(message),
+        backgroundColor: Colors.red,
+        duration: const Duration(seconds: 4),
+      ),
     );
   }
 
@@ -39,117 +50,134 @@ class _LoginPageState extends State<LoginPage> {
     setState(() => isLoading = true);
 
     try {
-      // FIX: Ensure this URL matches your backend route exactly (usually /api/auth/login)
-      final response = await http.post(
-        Uri.parse('${AppConfig.apiBaseUrl}/api/auth/login'),
-        headers: {'Content-Type': 'application/json'},
+      final uri = Uri.parse(AppConfig.login);
+
+      // ✅ GUARANTEED visibility
+      _showError("Hitting: $uri");
+
+      // ✅ Also print to Run tab
+      print('📡 LOGIN POST => $uri');
+
+      final response = await http
+          .post(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
         body: jsonEncode({
-          'employeeId': employeeId, // Matches backend req.body.employeeId
+          // send both keys to be safe with backend naming
+          'employeeId': employeeId,
+          'employee_id': employeeId,
           'password': password,
         }),
+      )
+          .timeout(const Duration(seconds: 15));
+
+      final bodyText = utf8.decode(response.bodyBytes);
+
+      print('📦 STATUS => ${response.statusCode}');
+      print('📦 CONTENT-TYPE => ${response.headers['content-type']}');
+      print(
+        '📦 BODY(head) => ${bodyText.substring(0, bodyText.length > 300 ? 300 : bodyText.length)}',
       );
 
-      if (response.statusCode == 200) {
-        final jsonResponse = jsonDecode(response.body);
-
-        // Store data in AuthService
-        AuthService.token = jsonResponse['token'];
-        AuthService.user = jsonResponse['user'];
-
-        // FIX: Match database column 'is_admin' (int 1 or 0)
-        final bool isAdmin = jsonResponse['user']['is_admin'] == 1;
-        final name = jsonResponse['user']['name'] ?? 'User';
-        final empId = jsonResponse['user']['id'] ?? ''; // Using 'id' from your SQL users table
-        final token = jsonResponse['token'] ?? '';
-
-        if (isAdmin) {
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (_) => AdminPage(adminName: name, jwtToken: token),
-            ),
-          );
-        } else {
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (_) => LunchifyHomePage(employeeName: name, employeeId: empId),
-            ),
-          );
-        }
-      } else {
-        // Handle error messages from backend
-        final errorData = jsonDecode(response.body);
-        _showError(errorData['message'] ?? 'Login failed');
-      }
-    } catch (e) {
-      _showError("Connection error: Ensure adb reverse is running");
-    } finally {
-      if (mounted) setState(() => isLoading = false);
-    }
-  }
-
-  Future<void> _loginWithGoogle() async {
-    setState(() => isLoading = true);
-    try {
-      final GoogleSignInAccount? googleUser = await GoogleSignIn().signIn();
-      if (googleUser == null) {
-        setState(() => isLoading = false);
+      // ✅ HTML detection (wrong endpoint/proxy/fallback)
+      final trimmed = bodyText.trimLeft();
+      if (trimmed.startsWith('<!DOCTYPE') ||
+          trimmed.startsWith('<html') ||
+          trimmed.startsWith('<')) {
+        final head =
+        trimmed.substring(0, trimmed.length > 120 ? 120 : trimmed.length);
+        _showError("HTML received. Wrong API URL. Head: $head");
         return;
       }
 
-      final response = await http.post(
-        Uri.parse('${AppConfig.apiBaseUrl}/api/auth/login/google'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'email': googleUser.email}),
-      );
+      // ✅ JSON decode
+      dynamic data;
+      try {
+        data = jsonDecode(bodyText);
+      } on FormatException catch (e) {
+        _showError("Invalid JSON from server: $e");
+        return;
+      }
 
       if (response.statusCode == 200) {
-        final jsonResponse = jsonDecode(response.body);
-        AuthService.token = jsonResponse['token'];
-        AuthService.user = jsonResponse['user'];
+        // expected: { token: "...", user: {...} }
+        final token =
+            (data is Map ? data['token'] : null)?.toString() ?? '';
+        final rawUser = (data is Map) ? data['user'] : null;
 
-        final bool isAdmin = jsonResponse['user']['is_admin'] == 1;
-        final name = jsonResponse['user']['name'] ?? '';
-        final empId = jsonResponse['user']['id'] ?? '';
-        final token = jsonResponse['token'] ?? '';
-
-        if (isAdmin) {
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (_) => AdminPage(adminName: name, jwtToken: token),
-            ),
-          );
-        } else {
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (_) => LunchifyHomePage(employeeName: name, employeeId: empId),
-            ),
-          );
+        if (token.isEmpty || rawUser == null) {
+          _showError("Login response missing token/user");
+          return;
         }
+
+        // ✅ FIX: cast Map<dynamic,dynamic> -> Map<String,dynamic>
+        final Map<String, dynamic> user =
+        Map<String, dynamic>.from(rawUser as Map);
+
+        AuthService.token = token;
+        AuthService.user = user;
+
+        final bool isAdmin =
+            user['is_admin'] == 1 || user['is_admin'] == true;
+
+        final String name = (user['name'] ?? 'User').toString();
+        final String empId =
+        (user['id'] ?? user['employee_id'] ?? '').toString();
+
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => isAdmin
+                ? AdminPage(adminName: name, jwtToken: token)
+                : LunchifyHomePage(
+              employeeName: name,
+              employeeId: empId,
+            ),
+          ),
+        );
       } else {
-        _showError("Google login not registered in database");
+        // handle {message:"..."} or {error:"..."}
+        final msg = (data is Map)
+            ? (data['message'] ?? data['error'] ?? 'Login failed').toString()
+            : 'Login failed (non-JSON response)';
+        _showError("HTTP ${response.statusCode}: $msg");
       }
+    } on SocketException catch (e) {
+      print('LOGIN SocketException => ${e.message}');
+      _showError("SocketException: ${e.message}");
+    } on TimeoutException {
+      print('LOGIN TimeoutException => timeout');
+      _showError("Timeout: Server took too long to respond");
+    } on HttpException catch (e) {
+      print('LOGIN HttpException => $e');
+      _showError("HttpException: $e");
     } catch (e) {
-      _showError("Google login error: ${e.toString()}");
+      print('LOGIN ERROR => $e');
+      _showError("Error: $e");
     } finally {
       if (mounted) setState(() => isLoading = false);
     }
   }
 
   @override
+  void dispose() {
+    employeeIdController.dispose();
+    passwordController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final accentColor = const Color(0xFFFF6F4E);
     return Scaffold(
-      backgroundColor: Colors.white,
       body: Stack(
         children: [
           Container(
             decoration: const BoxDecoration(
               gradient: LinearGradient(
-                colors: [Color(0xFFFFECE5), Color(0xFFFFD9C9)],
+                colors: [Color(0xFFE8F0FF), Color(0xFFC9DCFF)],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
@@ -158,16 +186,18 @@ class _LoginPageState extends State<LoginPage> {
           Center(
             child: SingleChildScrollView(
               child: Container(
-                width: double.infinity,
                 margin: const EdgeInsets.symmetric(horizontal: 28),
-                padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 28),
+                padding: const EdgeInsets.symmetric(
+                  vertical: 36,
+                  horizontal: 28,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(28),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.1),
-                      blurRadius: 16,
+                      color: Colors.black.withOpacity(0.08),
+                      blurRadius: 14,
                       offset: const Offset(0, 6),
                     ),
                   ],
@@ -175,124 +205,79 @@ class _LoginPageState extends State<LoginPage> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: accentColor.withOpacity(0.15),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(Icons.fastfood_rounded, size: 46, color: accentColor),
-                    ),
-                    const SizedBox(height: 22),
+                    Icon(Icons.business, size: 46, color: sjvnBlue),
+                    const SizedBox(height: 18),
                     Text(
-                      "LUNCHIFY",
-                      style: TextStyle(
-                        fontSize: 34,
-                        fontWeight: FontWeight.bold,
-                        color: accentColor,
-                        letterSpacing: 2,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      "Welcome back!",
-                      style: TextStyle(
-                        fontSize: 16,
-                        color: Color(0xFF6D4C41),
-                        fontWeight: FontWeight.w500,
-                        fontStyle: FontStyle.italic,
+                      "SJVN",
+                      style: GoogleFonts.inter(
+                        fontSize: 30,
+                        fontWeight: FontWeight.w700,
+                        color: sjvnBlue,
                       ),
                     ),
                     const SizedBox(height: 24),
                     TextField(
                       controller: employeeIdController,
-                      decoration: InputDecoration(
+                      decoration: const InputDecoration(
                         labelText: 'Employee ID',
-                        prefixIcon: const Icon(Icons.badge_outlined, color: Colors.grey),
-                        filled: true,
-                        fillColor: Colors.grey[100],
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: BorderSide.none,
-                        ),
+                        prefixIcon: Icon(Icons.badge_outlined),
                       ),
                     ),
                     const SizedBox(height: 18),
                     TextField(
                       controller: passwordController,
                       obscureText: true,
-                      decoration: InputDecoration(
+                      onSubmitted: (_) => _loginWithEmployeeId(),
+                      decoration: const InputDecoration(
                         labelText: 'Password',
-                        prefixIcon: const Icon(Icons.lock_outline, color: Colors.grey),
-                        filled: true,
-                        fillColor: Colors.grey[100],
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: BorderSide.none,
-                        ),
+                        prefixIcon: Icon(Icons.lock_outline),
                       ),
                     ),
                     const SizedBox(height: 30),
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton(
-                        onPressed: isLoading ? null : _loginWithEmployeeId,
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: accentColor,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(18),
-                          ),
+                          backgroundColor: sjvnBlue,
                           padding: const EdgeInsets.symmetric(vertical: 16),
                         ),
+                        onPressed: isLoading ? null : _loginWithEmployeeId,
                         child: isLoading
-                            ? const CircularProgressIndicator(color: Colors.white)
-                            : const Text(
-                          "Login",
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
-                        ),
+                            ? const SizedBox(
+                          height: 22,
+                          width: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
+                            color: Colors.white,
+                          ),
+                        )
+                            : const Text("Login"),
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: isLoading ? null : _loginWithGoogle,
-                        icon: Icon(Icons.login, color: accentColor),
-                        label: Text(
-                          "Login with Google",
-                          style: TextStyle(color: accentColor, fontWeight: FontWeight.w600),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          side: BorderSide(color: accentColor, width: 2),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 18),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         TextButton(
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(builder: (_) => const ForgotPasswordPage()),
-                            );
-                          },
-                          child: Text("Forgot Password?", style: TextStyle(color: accentColor)),
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const ForgotPasswordPage(),
+                            ),
+                          ),
+                          child: const Text("Forgot Password?"),
                         ),
                         TextButton(
-                          onPressed: () {
-                            Navigator.pushReplacement(
-                              context,
-                              MaterialPageRoute(builder: (_) => const SignUpPage()),
-                            );
-                          },
-                          child: const Text("Sign up", style: TextStyle(color: Colors.black87)),
+                          onPressed: () => Navigator.pushReplacement(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const SignUpPage(),
+                            ),
+                          ),
+                          child: const Text("Sign up"),
                         ),
                       ],
-                    )
+                    ),
                   ],
                 ),
               ),

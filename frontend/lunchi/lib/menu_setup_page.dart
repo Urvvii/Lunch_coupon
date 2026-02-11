@@ -1,7 +1,7 @@
+//menu_setup_page.dart
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
-
 import 'config.dart';
 
 class MenuSetupPage extends StatefulWidget {
@@ -23,17 +23,25 @@ class _MenuSetupPageState extends State<MenuSetupPage> {
 
   void addFood() {
     if (!addedFood.contains(selectedFood)) {
-      setState(() {
-        addedFood.add(selectedFood);
-      });
+      setState(() => addedFood.add(selectedFood));
     }
   }
 
   void addFruit() {
     if (!addedFruit.contains(selectedFruit)) {
-      setState(() {
-        addedFruit.add(selectedFruit);
-      });
+      setState(() => addedFruit.add(selectedFruit));
+    }
+  }
+
+  Map<String, dynamic>? _tryDecodeMap(String raw) {
+    final t = raw.trimLeft();
+    if (t.startsWith('<!doctype') || t.startsWith('<html') || t.startsWith('<')) return null;
+    if (!t.startsWith('{')) return null;
+    try {
+      final d = jsonDecode(raw);
+      return d is Map<String, dynamic> ? d : null;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -46,7 +54,10 @@ class _MenuSetupPageState extends State<MenuSetupPage> {
     try {
       final response = await http.post(
         Uri.parse('${AppConfig.apiBaseUrl}/api/menu/setup'),
-        headers: {'Content-Type': 'application/json'},
+        headers: const {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
         body: jsonEncode(body),
       );
 
@@ -55,7 +66,8 @@ class _MenuSetupPageState extends State<MenuSetupPage> {
           const SnackBar(content: Text("✅ Menu saved successfully!")),
         );
       } else {
-        final message = jsonDecode(response.body)['message'] ?? 'Failed to save menu.';
+        final decoded = _tryDecodeMap(response.body);
+        final message = decoded?['message']?.toString() ?? 'Failed to save menu.';
         throw Exception(message);
       }
     } catch (e) {
@@ -74,7 +86,6 @@ class _MenuSetupPageState extends State<MenuSetupPage> {
       ),
       body: Stack(
         children: [
-          // Background image
           Container(
             decoration: const BoxDecoration(
               image: DecorationImage(
@@ -83,8 +94,6 @@ class _MenuSetupPageState extends State<MenuSetupPage> {
               ),
             ),
           ),
-
-          // Overlay with content
           Container(
             color: Colors.white.withOpacity(0.85),
             child: Padding(
@@ -98,7 +107,7 @@ class _MenuSetupPageState extends State<MenuSetupPage> {
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          value: selectedFood,
+                          initialValue: selectedFood,
                           decoration: const InputDecoration(
                             labelText: "Select food",
                             border: OutlineInputBorder(),
@@ -132,7 +141,7 @@ class _MenuSetupPageState extends State<MenuSetupPage> {
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          value: selectedFruit,
+                          initialValue: selectedFruit,
                           decoration: const InputDecoration(
                             labelText: "Select fruit",
                             border: OutlineInputBorder(),

@@ -1,52 +1,109 @@
-const express = require('express');
+const express = require("express");
 const router = express.Router();
-const db = require('../db');
+const db = require("../db");
 
-// ✅ Route: Update Menu (admin use)
-router.post('/menu/update', async (req, res) => {
-  const { date, lunchType, items } = req.body;
+/* ================= FOOD MENU ================= */
 
-  if (!date || !lunchType || !items || !Array.isArray(items)) {
-    return res.status(400).json({ success: false, message: 'Missing or invalid fields' });
-  }
+router.post("/food", async (req, res) => {
+  const { menu_date, items } = req.body;
 
   try {
-    // Upsert the menu using REPLACE (if unique key on date + lunchType exists)
     await db.query(
-      'REPLACE INTO menu (date, lunch_type, items) VALUES (?, ?, ?)',
-      [date, lunchType, JSON.stringify(items)]
+      "INSERT INTO food_menu (menu_date, items) VALUES (?, ?)",
+      [menu_date, JSON.stringify(items)]
     );
-
-    return res.json({ success: true, message: '✅ Menu updated successfully' });
+    res.json({ success: true });
   } catch (err) {
-    console.error('❌ Menu update error:', err);
-    return res.status(500).json({ success: false, message: 'Server error', error: err.message });
+    res.status(500).json({ error: err.message });
   }
 });
 
-// ✅ Route: Get Menu (employee use)
-router.get('/menu', async (req, res) => {
-  const { date, type } = req.query;
+router.get("/food", async (req, res) => {
+  const { date } = req.query;
 
-  if (!date || !type) {
-    return res.status(400).json({ success: false, message: 'Missing date or type' });
+  const [rows] = await db.query(
+    "SELECT items FROM food_menu WHERE menu_date = ?",
+    [date]
+  );
+
+  if (!rows.length) return res.json({ items: [] });
+
+  res.json({ items: JSON.parse(rows[0].items) });
+});
+
+/* ================= FRUIT MENU ================= */
+
+router.post("/fruit", async (req, res) => {
+  const { menu_date, fruits } = req.body;
+
+  try {
+    await db.query(
+      "INSERT INTO fruit_menu (menu_date, fruits) VALUES (?, ?)",
+      [menu_date, JSON.stringify(fruits)]
+    );
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
+});
+
+router.get("/fruit", async (req, res) => {
+  const { date } = req.query;
+
+  const [rows] = await db.query(
+    "SELECT fruits FROM fruit_menu WHERE menu_date = ?",
+    [date]
+  );
+
+  if (!rows.length) return res.json({ items: [] });
+
+  res.json({ items: JSON.parse(rows[0].fruits) });
+});
+
+/* ================= SNACKS MENU ================= */
+
+router.post("/snacks", async (req, res) => {
+  const { menu_date, session, items } = req.body;
+
+  try {
+    await db.query(
+      "INSERT INTO snacks_menu (menu_date, session, items) VALUES (?, ?, ?)",
+      [menu_date, session, JSON.stringify(items)]
+    );
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get("/snacks", async (req, res) => {
+  const [rows] = await db.query(
+    "SELECT * FROM snacks_menu ORDER BY menu_date DESC"
+  );
+  res.json(rows);
+});
+
+/* ======= ADD THIS PART (🔥 IMPORTANT) ======= */
+
+router.get("/snacks-by-time", async (req, res) => {
+  const { date, session } = req.query;
 
   try {
     const [rows] = await db.query(
-      'SELECT items FROM menu WHERE date = ? AND lunch_type = ? LIMIT 1',
-      [date, type]
+      "SELECT items FROM snacks_menu WHERE menu_date = ? AND session = ?",
+      [date, session]
     );
 
-    if (rows.length === 0) {
-      return res.status(404).json({ success: false, message: 'No menu found for the selected date and type' });
+    if (!rows.length) {
+      return res.json({ items: [] });
     }
 
-    return res.json({ success: true, items: JSON.parse(rows[0].items) });
+    res.json({ items: JSON.parse(rows[0].items) });
   } catch (err) {
-    console.error('❌ Menu fetch error:', err);
-    return res.status(500).json({ success: false, message: 'Server error', error: err.message });
+    res.status(500).json({ error: err.message });
   }
 });
+
+/* ============================================ */
 
 module.exports = router;

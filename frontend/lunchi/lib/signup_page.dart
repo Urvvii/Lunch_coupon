@@ -1,9 +1,11 @@
-import 'package:flutter/material.dart';
+//signup_page.dart
 import 'dart:convert';
+import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'login_page.dart';
+
 import 'otp_verification_page.dart';
-import 'config.dart'; // ✅ Import your config for the IP address
+import 'login_page.dart';
+import 'config.dart';
 
 class SignUpPage extends StatefulWidget {
   const SignUpPage({super.key});
@@ -13,208 +15,202 @@ class SignUpPage extends StatefulWidget {
 }
 
 class _SignUpPageState extends State<SignUpPage> {
-  final TextEditingController employeeIdController = TextEditingController();
-  final TextEditingController nameController = TextEditingController();
-  final TextEditingController departmentController = TextEditingController();
-  final TextEditingController emailController = TextEditingController();
-  final TextEditingController phoneController = TextEditingController();
-  final TextEditingController passwordController = TextEditingController();
-  final TextEditingController confirmPasswordController = TextEditingController();
+  final employeeIdController = TextEditingController();
+  final nameController = TextEditingController();
+  final departmentController = TextEditingController();
+  final phoneController = TextEditingController();
 
-  bool isLoading = false;
   bool isEmployeeValid = false;
+  bool isLoading = false;
 
-  void _showMessage(String msg) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  static const sjvnBlue = Color(0xFF0A4DA2);
+  static const sjvnLightBlue = Color(0xFFE8F0FF);
+
+  @override
+  void dispose() {
+    employeeIdController.dispose();
+    nameController.dispose();
+    departmentController.dispose();
+    phoneController.dispose();
+    super.dispose();
   }
 
-  // 1. Fetch details from MySQL via your Node.js API
-  Future<void> _autoFillDetails(String empId) async {
-    if (empId.isEmpty) return;
+  void _show(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), backgroundColor: Colors.red),
+    );
+  }
 
+  Map<String, dynamic>? _tryDecodeMap(String raw) {
+    final t = raw.trimLeft();
+    if (t.startsWith('<!doctype') || t.startsWith('<html') || t.startsWith('<')) return null;
+    if (!(t.startsWith('{'))) return null;
     try {
-      final response = await http.get(Uri.parse('${AppConfig.apiBaseUrl}/api/auth/check-id/$empId'));
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
+      final d = jsonDecode(raw);
+      return d is Map<String, dynamic> ? d : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _autoFillEmployee(String empId) async {
+    try {
+      final res = await http.get(
+        Uri.parse('${AppConfig.apiBaseUrl}/api/auth/check-id/$empId'),
+        headers: const {'Accept': 'application/json'},
+      );
+
+      final decoded = _tryDecodeMap(res.body);
+      if (decoded == null) {
+        _clearEmployee();
+        return;
+      }
+
+      String? name;
+      String? department;
+
+      if (decoded['data'] != null && decoded['data'] is Map) {
+        name = decoded['data']['name']?.toString();
+        department = decoded['data']['department']?.toString();
+      } else {
+        name = decoded['name']?.toString();
+        department = decoded['department']?.toString();
+      }
+
+      if (name != null && name.isNotEmpty) {
         setState(() {
-          nameController.text = data['name'] ?? '';
-          departmentController.text = data['department'] ?? '';
+          nameController.text = name!;
+          departmentController.text = department ?? '';
           isEmployeeValid = true;
         });
       } else {
-        setState(() {
-          isEmployeeValid = false;
-          nameController.clear();
-          departmentController.clear();
-        });
+        _clearEmployee();
       }
-    } catch (e) {
-      debugPrint("Check ID Error: $e");
+    } catch (_) {
+      _clearEmployee();
     }
   }
 
-  // 2. Register user into MySQL database
-  Future<void> _registerWithEmail() async {
-    final empId = employeeIdController.text.trim();
-    final email = emailController.text.trim();
+  void _clearEmployee() {
+    setState(() {
+      isEmployeeValid = false;
+      nameController.clear();
+      departmentController.clear();
+    });
+  }
+
+  Future<void> _startOtp() async {
+    final empId = employeeIdController.text.trim().toUpperCase();
     final phone = phoneController.text.trim();
-    final password = passwordController.text;
-    final confirmPassword = confirmPasswordController.text;
 
     if (!isEmployeeValid) {
-      _showMessage("Please enter a valid Employee ID.");
+      _show("Invalid Employee ID");
       return;
     }
 
-    if (email.isEmpty || password.isEmpty) {
-      _showMessage("Email and Password are required.");
-      return;
-    }
-
-    if (password != confirmPassword) {
-      _showMessage("Passwords do not match.");
+    if (phone.length != 10) {
+      _show("Enter valid 10-digit phone number");
       return;
     }
 
     setState(() => isLoading = true);
 
     try {
-      final response = await http.post(
-        Uri.parse('${AppConfig.apiBaseUrl}/api/auth/register'),
-        headers: {"Content-Type": "application/json"},
+      final res = await http.post(
+        Uri.parse('${AppConfig.apiBaseUrl}/api/auth/login-request'),
+        headers: const {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
         body: jsonEncode({
           "employeeId": empId,
-          "email": email,
           "phone": phone,
-          "password": password,
         }),
       );
 
-      if (response.statusCode == 201) {
-        _showMessage("Registration Successful!");
-        Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginPage()));
+      if (res.statusCode == 200) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => OTPVerificationPage(empId: empId, phone: phone),
+          ),
+        );
       } else {
-        final errorData = jsonDecode(response.body);
-        _showMessage(errorData['message'] ?? "Registration failed.");
+        _show("OTP request failed (HTTP ${res.statusCode})");
       }
-    } catch (e) {
-      _showMessage("Connection Error: Is your server running?");
+    } catch (_) {
+      _show("Cannot reach server");
     } finally {
       if (mounted) setState(() => isLoading = false);
     }
   }
 
-  void _navigateToOTPPage() {
-    final empId = employeeIdController.text.trim();
-    final phone = phoneController.text.trim();
-
-    if (!isEmployeeValid || phone.isEmpty) {
-      _showMessage("Enter a valid Employee ID and phone number.");
-      return;
-    }
-
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => OTPVerificationPage(
-          empId: empId,
-          name: nameController.text.trim(),
-          department: departmentController.text.trim(),
-          phone: phone,
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Stack(
-        children: [
-          Image.asset(
-            "assets/images/8BAE09D1-7DE6-42A7-BD6E-D33305007554.jpeg",
-            fit: BoxFit.cover,
-            width: double.infinity,
-            height: double.infinity,
-          ),
-          Container(color: Colors.black.withOpacity(0.5)),
-          Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Column(
-                children: [
-                  const Text("Sign Up", style: TextStyle(fontSize: 36, color: Colors.amberAccent, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 30),
-                  _buildTextField(employeeIdController, "Employee ID", Icons.badge, onChanged: (val) {
-                    if (val.length >= 4) _autoFillDetails(val);
-                  }),
-                  _buildTextField(nameController, "Name", Icons.person, readOnly: true),
-                  _buildTextField(departmentController, "Department", Icons.business, readOnly: true),
-                  _buildTextField(emailController, "Email", Icons.email, keyboardType: TextInputType.emailAddress),
-                  _buildTextField(phoneController, "Phone", Icons.phone, keyboardType: TextInputType.phone),
-                  _buildTextField(passwordController, "Set Password", Icons.lock, obscure: true),
-                  _buildTextField(confirmPasswordController, "Confirm Password", Icons.lock_outline, obscure: true),
-                  const SizedBox(height: 24),
-                  if (isLoading)
-                    const CircularProgressIndicator(color: Colors.amber)
-                  else
-                    Column(
-                      children: [
-                        _actionButton("Sign Up with Email", Icons.person_add, _registerWithEmail),
-                        _actionButton("Sign Up with Phone OTP", Icons.sms, _navigateToOTPPage),
-                      ],
-                    ),
-                  TextButton(
-                    onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginPage())),
-                    child: const Text("Already have an account? Log in", style: TextStyle(color: Colors.white70)),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
+      appBar: AppBar(
+        backgroundColor: sjvnBlue,
+        title: const Text("SJVN Employee Signup"),
       ),
-    );
-  }
-
-  Widget _buildTextField(TextEditingController controller, String label, IconData icon,
-      {bool readOnly = false, bool obscure = false, TextInputType keyboardType = TextInputType.text, void Function(String)? onChanged}) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: TextField(
-        controller: controller,
-        obscureText: obscure,
-        readOnly: readOnly,
-        keyboardType: keyboardType,
-        onChanged: onChanged,
-        style: const TextStyle(color: Colors.black87),
-        decoration: InputDecoration(
-          labelText: label,
-          prefixIcon: Icon(icon),
-          filled: true,
-          fillColor: Colors.white.withOpacity(0.95),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      body: Container(
+        color: sjvnLightBlue,
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          children: [
+            _field(
+              employeeIdController,
+              "Employee ID",
+              onChanged: (v) {
+                if (v.length == 5) {
+                  _autoFillEmployee(v.toUpperCase());
+                } else if (v.length < 5) {
+                  _clearEmployee();
+                }
+              },
+            ),
+            _field(nameController, "Name", readOnly: true),
+            _field(departmentController, "Department", readOnly: true),
+            _field(phoneController, "Phone Number", keyboard: TextInputType.phone),
+            const SizedBox(height: 24),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: sjvnBlue),
+              onPressed: isLoading ? null : _startOtp,
+              child: isLoading
+                  ? const CircularProgressIndicator(color: Colors.white)
+                  : const Text("Verify Phone & Continue"),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(builder: (_) => const LoginPage()),
+              ),
+              child: const Text("Already registered? Login"),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _actionButton(String label, IconData icon, VoidCallback onPressed) {
+  Widget _field(
+      TextEditingController c,
+      String label, {
+        bool readOnly = false,
+        TextInputType keyboard = TextInputType.text,
+        void Function(String)? onChanged,
+      }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: SizedBox(
-        width: double.infinity,
-        child: ElevatedButton.icon(
-          onPressed: onPressed,
-          icon: Icon(icon),
-          label: Text(label),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.amber.shade700,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          ),
+      padding: const EdgeInsets.only(bottom: 14),
+      child: TextField(
+        controller: c,
+        readOnly: readOnly,
+        keyboardType: keyboard,
+        onChanged: onChanged,
+        decoration: InputDecoration(
+          labelText: label,
+          filled: true,
+          fillColor: Colors.white,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
         ),
       ),
     );

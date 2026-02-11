@@ -4,7 +4,7 @@ import 'dart:convert';
 import '../config.dart';
 
 class AdminPendingRequestsPage extends StatefulWidget {
-  const AdminPendingRequestsPage({Key? key}) : super(key: key);
+  const AdminPendingRequestsPage({super.key});
 
   @override
   State<AdminPendingRequestsPage> createState() => _AdminPendingRequestsPageState();

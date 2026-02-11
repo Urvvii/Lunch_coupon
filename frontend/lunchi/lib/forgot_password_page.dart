@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 
-import 'config.dart'; // 👈 Import your config
+import 'config.dart';
 
 class ForgotPasswordPage extends StatefulWidget {
   const ForgotPasswordPage({super.key});
@@ -29,7 +29,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
 
     try {
       final response = await http.post(
-        Uri.parse('${AppConfig.apiBaseUrl}/api/auth/forgot-password'), // ✅ Updated endpoint
+        Uri.parse('${AppConfig.apiBaseUrl}/api/auth/forgot-password'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'email': email}),
       );
@@ -42,66 +42,68 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       } else {
         final body = jsonDecode(response.body);
         final error = body['message'] ?? 'Something went wrong.';
-        _showSnackbar("❌ $error");
+        _showSnackbar(error);
         setState(() => isLoading = false);
       }
     } catch (e) {
-      _showSnackbar("❌ Error: $e");
+      _showSnackbar("Error: $e");
       setState(() => isLoading = false);
     }
   }
 
   void _showSnackbar(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: Colors.redAccent,
-      ),
+      SnackBar(content: Text(message)),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Stack(
-        children: [
-          // Background image
-          Container(
-            decoration: const BoxDecoration(
-              image: DecorationImage(
-                image: AssetImage("assets/images/8BAE09D1-7DE6-42A7-BD6E-D33305007554.jpeg"),
-                fit: BoxFit.cover,
-              ),
+      backgroundColor: const Color(0xFFF5F6FA),
+      appBar: AppBar(
+        elevation: 0,
+        backgroundColor: Colors.transparent,
+        foregroundColor: Colors.black,
+      ),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Card(
+            elevation: 6,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
             ),
-          ),
-          Container(color: Colors.black.withOpacity(0.5)),
-
-          Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
               child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Text(
-                    "Reset Password",
+                    "Forgot Password",
+                    textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 32,
+                      fontSize: 24,
                       fontWeight: FontWeight.bold,
-                      color: Colors.amberAccent,
-                      fontFamily: 'PlayfairDisplay',
                     ),
                   ),
-                  const SizedBox(height: 30),
+                  const SizedBox(height: 8),
+                  const Text(
+                    "Enter your registered email address and we’ll send you a reset link.",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.black54),
+                  ),
+
+                  const SizedBox(height: 24),
 
                   TextField(
                     controller: emailController,
                     enabled: !emailSent,
-                    style: const TextStyle(color: Colors.black),
                     keyboardType: TextInputType.emailAddress,
                     decoration: InputDecoration(
-                      labelText: "Email",
-                      prefixIcon: const Icon(Icons.email),
-                      filled: true,
-                      fillColor: Colors.white.withOpacity(0.9),
+                      labelText: "Email address",
+                      prefixIcon: const Icon(Icons.email_outlined),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
@@ -110,47 +112,47 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
 
                   const SizedBox(height: 24),
 
-                  isLoading
-                      ? const CircularProgressIndicator()
-                      : ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.white.withOpacity(0.9),
-                      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 40),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: const BorderSide(color: Colors.black),
+                  SizedBox(
+                    height: 48,
+                    child: isLoading
+                        ? const Center(child: CircularProgressIndicator())
+                        : ElevatedButton(
+                      onPressed: emailSent ? null : sendResetLink,
+                      style: ElevatedButton.styleFrom(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
-                    ),
-                    onPressed: sendResetLink,
-                    child: const Text(
-                      "Send Reset Link",
-                      style: TextStyle(
-                        color: Colors.black,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
+                      child: const Text(
+                        "Send Reset Link",
+                        style: TextStyle(fontSize: 16),
                       ),
                     ),
                   ),
 
-                  const SizedBox(height: 20),
-                  if (emailSent)
+                  if (emailSent) ...[
+                    const SizedBox(height: 16),
                     Text(
-                      "✅ Reset link sent to $email",
-                      style: const TextStyle(color: Colors.white),
+                      "Reset link sent to\n$email",
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.green,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
+                  ],
+
+                  const SizedBox(height: 16),
 
                   TextButton(
                     onPressed: () => Navigator.pop(context),
-                    child: const Text(
-                      "Back to Login",
-                      style: TextStyle(color: Colors.white70),
-                    ),
+                    child: const Text("Back to Login"),
                   ),
                 ],
               ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }

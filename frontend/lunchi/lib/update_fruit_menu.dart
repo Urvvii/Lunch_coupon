@@ -1,6 +1,7 @@
+//update_fruit_menu.dart
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'dart:convert';
 import '../config.dart';
 
 class UpdateFruitMenu extends StatefulWidget {
@@ -14,10 +15,29 @@ class _UpdateFruitMenuState extends State<UpdateFruitMenu> {
   final TextEditingController controller = TextEditingController();
   bool isLoading = true;
 
+  Map<String, dynamic> _decodeMapOrThrow(http.Response res, {String? hint}) {
+    final raw = res.body;
+    final trimmed = raw.trimLeft();
+    final preview = raw.substring(0, raw.length > 350 ? 350 : raw.length);
+
+    if (trimmed.startsWith('<!doctype') || trimmed.startsWith('<html') || trimmed.startsWith('<')) {
+      throw Exception('${hint ?? "API"} returned HTML (not JSON). HTTP ${res.statusCode}. Preview: $preview');
+    }
+    final decoded = jsonDecode(raw);
+    if (decoded is Map<String, dynamic>) return decoded;
+    throw Exception('${hint ?? "API"} Expected JSON object but got ${decoded.runtimeType}');
+  }
+
   @override
   void initState() {
     super.initState();
     loadExistingMenu();
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
   }
 
   String getTodayDate() {
@@ -27,114 +47,98 @@ class _UpdateFruitMenuState extends State<UpdateFruitMenu> {
 
   Future<void> loadExistingMenu() async {
     final today = getTodayDate();
-    final url = "${AppConfig.menuEndpoint}?date=$today&type=fruit";
+    final url = "${AppConfig.apiBaseUrl}/api/menu/fruit?date=$today";
 
     try {
-      final response = await http.get(Uri.parse(url));
+      final response = await http.get(
+        Uri.parse(url),
+        headers: const {'Accept': 'application/json'},
+      );
 
       if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final List<String> fruits = List<String>.from(data['items']?.map((i) => i['name']) ?? []);
+        final data = _decodeMapOrThrow(response, hint: 'Fruit menu get');
+        final List<String> fruits = List<String>.from(data['items'] ?? []);
         controller.text = fruits.join(', ');
-      } else {
-        throw Exception("Failed to fetch fruit menu.");
       }
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('❌ Error loading menu: $e')),
-      );
+      debugPrint("Error loading fruit menu: $e");
     } finally {
-      setState(() => isLoading = false);
+      if (mounted) setState(() => isLoading = false);
     }
   }
 
-  Future<void> updateMenu() async {
-    final items = controller.text
+  Future<void> saveMenu() async {
+    final fruits = controller.text
         .split(',')
         .map((e) => e.trim())
         .where((e) => e.isNotEmpty)
         .toList();
 
-    if (items.isEmpty) {
+    if (fruits.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("❗ Please enter at least one fruit item.")),
+        const SnackBar(content: Text("Please enter at least one fruit")),
       );
       return;
     }
 
     try {
       final response = await http.post(
-        Uri.parse(AppConfig.updateMenuEndpoint), // should match backend `/api/menu/menu/update`
-        headers: {'Content-Type': 'application/json'},
+        Uri.parse("${AppConfig.apiBaseUrl}/api/menu/fruit"),
+        headers: const {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
         body: jsonEncode({
-          'date': getTodayDate(),
-          'lunchType': 'fruit',
-          'items': items.map((item) => {'name': item, 'price': 0}).toList(),
+          "menu_date": getTodayDate(),
+          "fruits": fruits
         }),
       );
 
       if (response.statusCode == 200) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("✅ Fruit menu updated successfully!")),
+          const SnackBar(content: Text("✅ Fruit menu saved")),
         );
         Navigator.pop(context);
       } else {
-        final msg = jsonDecode(response.body)['message'] ?? 'Unknown error';
-        throw Exception(msg);
+        throw Exception("Server error (HTTP ${response.statusCode})");
       }
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("❌ Error updating menu: $e")),
+        SnackBar(content: Text("❌ Failed: $e")),
       );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () => FocusScope.of(context).unfocus(),
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text("Update Fruit Menu"),
-          backgroundColor: Colors.green,
-        ),
-        body: isLoading
-            ? const Center(child: CircularProgressIndicator())
-            : Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Enter today’s fruits:',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+    return Scaffold(
+      appBar: AppBar(title: const Text("Update Fruit Menu")),
+      body: isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              "Today's fruits (comma separated)",
+              style: TextStyle(fontSize: 16),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                hintText: "Apple, Banana, Orange",
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: controller,
-                maxLines: 3,
-                decoration: InputDecoration(
-                  filled: true,
-                  fillColor: Colors.green.shade50,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  hintText: 'e.g., Banana, Apple, Grapes',
-                ),
-              ),
-              const SizedBox(height: 24),
-              ElevatedButton.icon(
-                onPressed: updateMenu,
-                icon: const Icon(Icons.save),
-                label: const Text("Save Fruit Menu"),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.green,
-                  minimumSize: const Size.fromHeight(50),
-                  textStyle: const TextStyle(fontSize: 18),
-                ),
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 20),
+            ElevatedButton(
+              onPressed: saveMenu,
+              child: const Text("Save"),
+            ),
+          ],
         ),
       ),
     );

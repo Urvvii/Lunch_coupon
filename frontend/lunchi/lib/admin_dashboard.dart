@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
-
 import 'qr_scanner.dart';
 import 'menu_setup_page.dart';
 import 'fruit_lunch_requests_page.dart';
@@ -68,8 +67,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
   @override
   Widget build(BuildContext context) {
-    final whiteText = Colors.white;
-    final cardRadius = 16.0;
+    const whiteText = Colors.white;
+    const cardRadius = 16.0;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -223,7 +222,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         'label': 'Snacks Orders',
         'icon': Icons.fastfood,
         'color': Colors.brown,
-        'page': const SnacksOrdersPage(),
+        'page': const SnackOrderPage(),
       },
       {
         'label': 'Scan QR',

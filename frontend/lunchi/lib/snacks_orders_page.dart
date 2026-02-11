@@ -1,239 +1,174 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'dart:convert';
-import '../config.dart'; // Make sure AppConfig.snacks points to /api/snacks
+import 'package:url_launcher/url_launcher.dart';
 
-class SnacksOrdersPage extends StatefulWidget {
-  const SnacksOrdersPage({super.key});
+class SnackOrderPage extends StatefulWidget {
+  const SnackOrderPage({super.key});
 
   @override
-  State<SnacksOrdersPage> createState() => _SnacksOrdersPageState();
+  State<SnackOrderPage> createState() => _SnackOrderPageState();
 }
 
-class _SnacksOrdersPageState extends State<SnacksOrdersPage> {
-  final TextEditingController _nameController = TextEditingController();
-  final TextEditingController _priceController = TextEditingController();
-  bool _isSubmitting = false;
-  List<Map<String, dynamic>> _snacks = [];
+class _SnackOrderPageState extends State<SnackOrderPage> {
+  final String baseUrl = 'http://YOUR_SERVER_IP:3001';
 
-  final Color accentOrange = const Color(0xFFFF715B);
+  List snacks = [];
+  Map<int, int> quantities = {};
+
+  bool loading = true;
 
   @override
   void initState() {
     super.initState();
-    _fetchSnacks();
+    fetchSnacks();
   }
 
-  Future<void> _fetchSnacks() async {
-    try {
-      final response = await http.get(Uri.parse(AppConfig.snacks));
-      if (response.statusCode == 200) {
-        final decoded = jsonDecode(response.body);
-        final List<Map<String, dynamic>> snackList;
-        if (decoded is List) {
-          snackList = List<Map<String, dynamic>>.from(decoded);
-        } else if (decoded is Map<String, dynamic> && decoded.containsKey('data')) {
-          snackList = List<Map<String, dynamic>>.from(decoded['data']);
-        } else {
-          throw Exception('Unexpected response format');
-        }
-        setState(() => _snacks = snackList);
-      } else {
-        throw Exception('Failed to load snacks');
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error fetching snacks: $e')),
-        );
-      }
+  // 🔹 Fetch snacks menu
+  Future<void> fetchSnacks() async {
+    final res = await http.get(Uri.parse('$baseUrl/api/snacks/menu'));
+
+    if (res.statusCode == 200) {
+      snacks = json.decode(res.body);
+      setState(() => loading = false);
+    } else {
+      throw Exception('Failed to load snacks');
     }
   }
 
-  Future<void> _addSnack() async {
-    final name = _nameController.text.trim();
-    final priceText = _priceController.text.trim();
+  // 🔹 Calculate total price
+  int get totalAmount {
+    int total = 0;
+    for (var snack in snacks) {
+      final qty = quantities[snack['id']] ?? 0;
+      total += qty * snack['price'] as int;
+    }
+    return total;
+  }
 
-    if (name.isEmpty || priceText.isEmpty || _isSubmitting) return;
+  // 🔹 Place order & redirect to payment
+  Future<void> placeOrder() async {
+    final orderedItems = snacks
+        .where((s) => (quantities[s['id']] ?? 0) > 0)
+        .map((s) {
+      final qty = quantities[s['id']]!;
+      return {
+        "name": s['name'],
+        "quantity": qty,
+        "price": s['price'],
+        "subtotal": qty * s['price']
+      };
+    }).toList();
 
-    final double? price = double.tryParse(priceText);
-    if (price == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("❗ Enter a valid numeric price")),
-      );
+    if (orderedItems.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Select items')));
       return;
     }
 
-    setState(() => _isSubmitting = true);
+    final payload = {
+      "employee_id": "EMP001",
+      "name": "Urvi",
+      "room": "301",
+      "items": orderedItems,
+      "total": totalAmount
+    };
 
-    try {
-      final response = await http.post(
-        Uri.parse(AppConfig.snacks),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'name': name, 'cost': price}),
-      );
+    final res = await http.post(
+      Uri.parse('$baseUrl/api/snacks/order'),
+      headers: {"Content-Type": "application/json"},
+      body: json.encode(payload),
+    );
 
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        _nameController.clear();
-        _priceController.clear();
-        await _fetchSnacks();
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Text("✅ Snack Added Successfully"),
-              backgroundColor: accentOrange,
-            ),
-          );
-        }
-      } else {
-        final errorMsg = jsonDecode(response.body)['message'] ?? 'Failed to add snack';
-        throw Exception(errorMsg);
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error adding snack: $e')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isSubmitting = false);
+    if (res.statusCode == 200) {
+      openPayment();
+    } else {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Order failed')));
     }
   }
 
-  Future<void> _deleteSnack(int id) async {
-    try {
-      final response = await http.delete(Uri.parse('${AppConfig.snacks}/$id'));
-      if (response.statusCode == 200) {
-        await _fetchSnacks();
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Text("🗑️ Snack Deleted"),
-              backgroundColor: accentOrange,
-            ),
-          );
-        }
-      } else {
-        throw Exception('Failed to delete snack');
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error deleting snack: $e')),
-        );
-      }
+  // 🔹 Open UPI payment app
+  void openPayment() async {
+    final upiUrl =
+        'upi://pay?pa=merchant@upi&pn=Snack%20Canteen&am=$totalAmount&cu=INR';
+
+    if (await canLaunchUrl(Uri.parse(upiUrl))) {
+      await launchUrl(Uri.parse(upiUrl),
+          mode: LaunchMode.externalApplication);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No UPI app found')));
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text("Manage Snacks"),
-        backgroundColor: accentOrange,
-        elevation: 0,
-      ),
-      body: Stack(
+      appBar: AppBar(title: const Text('Order Snacks')),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : Column(
         children: [
+          Expanded(
+            child: ListView.builder(
+              itemCount: snacks.length,
+              itemBuilder: (context, index) {
+                final snack = snacks[index];
+                final qty = quantities[snack['id']] ?? 0;
+
+                return Card(
+                  margin: const EdgeInsets.all(8),
+                  child: ListTile(
+                    title: Text(snack['name']),
+                    subtitle: Text('₹${snack['price']}'),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.remove),
+                          onPressed: qty > 0
+                              ? () => setState(() =>
+                          quantities[snack['id']] = qty - 1)
+                              : null,
+                        ),
+                        Text(qty.toString(),
+                            style: const TextStyle(fontSize: 16)),
+                        IconButton(
+                          icon: const Icon(Icons.add),
+                          onPressed: () => setState(() =>
+                          quantities[snack['id']] = qty + 1),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+
+          // 🔹 Total + Order button
           Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [accentOrange.withOpacity(0.85), Colors.deepOrange.shade400],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
+            padding: const EdgeInsets.all(16),
+            decoration: const BoxDecoration(
+              border:
+              Border(top: BorderSide(color: Colors.grey, width: 0.5)),
             ),
-          ),
-          Container(color: Colors.black.withOpacity(0.5)),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
-              child: Column(
-                children: [
-                  TextField(
-                    controller: _nameController,
-                    decoration: InputDecoration(
-                      labelText: 'Snack Name',
-                      filled: true,
-                      fillColor: Colors.white.withOpacity(0.9),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _priceController,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(
-                      labelText: 'Cost (₹)',
-                      filled: true,
-                      fillColor: Colors.white.withOpacity(0.9),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  ElevatedButton(
-                    onPressed: _isSubmitting ? null : _addSnack,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: accentOrange,
-                      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                      elevation: 8,
-                    ),
-                    child: _isSubmitting
-                        ? const SizedBox(
-                      height: 24,
-                      width: 24,
-                      child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white),
-                    )
-                        : const Text("Add Snack", style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-                  ),
-                  const SizedBox(height: 30),
-                  const Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      "Available Snacks:",
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 18,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Expanded(
-                    child: _snacks.isEmpty
-                        ? const Center(
-                      child: Text(
-                        "No snacks available.",
-                        style: TextStyle(color: Colors.white, fontSize: 16),
-                      ),
-                    )
-                        : ListView.builder(
-                      itemCount: _snacks.length,
-                      itemBuilder: (context, index) {
-                        final snack = _snacks[index];
-                        return Card(
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                          margin: const EdgeInsets.symmetric(vertical: 6),
-                          elevation: 6,
-                          child: ListTile(
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                            title: Text(snack['name'] ?? 'Unknown', style: const TextStyle(fontWeight: FontWeight.w600)),
-                            subtitle: Text("₹${snack['cost'] ?? 0}", style: const TextStyle(color: Colors.grey)),
-                            trailing: IconButton(
-                              icon: const Icon(Icons.delete, color: Colors.redAccent),
-                              onPressed: () => _deleteSnack(snack['id']),
-                              tooltip: 'Delete Snack',
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Total: ₹$totalAmount',
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                ElevatedButton(
+                  onPressed: placeOrder,
+                  child: const Text('Pay & Order'),
+                )
+              ],
             ),
-          ),
+          )
         ],
       ),
     );

@@ -17,11 +17,30 @@ class LunchifyApp extends StatelessWidget {
     return MaterialApp(
       title: 'Lunchify',
       debugShowCheckedModeBanner: false,
+
+      // ✅ FORCE LIGHT THEME
       theme: ThemeData(
+        brightness: Brightness.light,
         fontFamily: 'PlayfairDisplay',
-        scaffoldBackgroundColor: Colors.transparent,
-        visualDensity: VisualDensity.adaptivePlatformDensity,
+        scaffoldBackgroundColor: Colors.white, // 🔥 FIX
+        primaryColor: Colors.black,
+
+        inputDecorationTheme: const InputDecorationTheme(
+          filled: true,
+          fillColor: Colors.white,
+          labelStyle: TextStyle(color: Colors.black),
+          border: OutlineInputBorder(),
+        ),
+
+        textTheme: const TextTheme(
+          bodyMedium: TextStyle(color: Colors.black),
+          bodyLarge: TextStyle(color: Colors.black),
+        ),
       ),
+
+      darkTheme: ThemeData.light(), // 🔥 disable dark mode
+      themeMode: ThemeMode.light,   // 🔥 FORCE LIGHT MODE
+
       home: const IntroPage(),
       routes: {
         '/login': (context) => const LoginPage(),
@@ -36,7 +55,6 @@ class AuthWrapper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Redirect to login if not authenticated
     if (AuthService.token == null || AuthService.user == null) {
       return const LoginPage();
     }

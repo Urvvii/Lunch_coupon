@@ -14,6 +14,7 @@ dependencies:
   qr_flutter: ^4.1.0
   google_fonts: ^4.0.4
   http: ^0.13.6
+  url_launcher: ^6.3.0
 
   mobile_scanner: ^3.5.5
   pretty_qr_code: ^3.0.0

@@ -3,168 +3,166 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'config.dart';
 
-class SnackOrderStatusPage extends StatelessWidget {
+class SnackOrderStatusPage extends StatefulWidget {
   final String employeeId;
 
-  const SnackOrderStatusPage({super.key, required this.employeeId});
+  const SnackOrderStatusPage({
+    super.key,
+    required this.employeeId,
+  });
 
-  Future<void> _confirmReceived(BuildContext context, int orderId) async {
-    try {
-      final response = await http.delete(
-        Uri.parse('${AppConfig.snackOrders}/$orderId'),
-      );
+  @override
+  State<SnackOrderStatusPage> createState() => _SnackOrderStatusPageState();
+}
 
-      if (response.statusCode == 200) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("✅ Order marked as received!")),
-        );
-      } else {
-        throw Exception('Failed to delete order');
-      }
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("❌ Error: $e")),
-      );
+class _SnackOrderStatusPageState extends State<SnackOrderStatusPage> {
+  late Future<List<Map<String, dynamic>>> _ordersFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _ordersFuture = _fetchOrders();
+  }
+
+  List<dynamic> _decodeJsonListOrThrow(http.Response res, {String? hint}) {
+    final raw = res.body.trimLeft();
+
+    if (raw.startsWith('<')) {
+      throw Exception('${hint ?? "API"} returned HTML instead of JSON');
     }
+
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('${hint ?? "API"} failed (${res.statusCode})');
+    }
+
+    final decoded = jsonDecode(res.body);
+    if (decoded is List) return decoded;
+
+    throw Exception('${hint ?? "API"} expected a JSON list');
   }
 
   Future<List<Map<String, dynamic>>> _fetchOrders() async {
     final response = await http.get(
-      Uri.parse('${AppConfig.snackOrders}?employeeId=$employeeId'),
+      Uri.parse(
+        '${AppConfig.snackOrders}?employeeId=${widget.employeeId}',
+      ),
+      headers: const {'Accept': 'application/json'},
     );
 
-    if (response.statusCode == 200) {
-      final List data = jsonDecode(response.body);
-      return data.cast<Map<String, dynamic>>();
-    } else {
-      throw Exception('Failed to load orders');
+    final data = _decodeJsonListOrThrow(response, hint: 'Snack Orders');
+    return data.cast<Map<String, dynamic>>();
+  }
+
+  Future<void> _confirmReceived(int orderId) async {
+    try {
+      final response = await http.delete(
+        Uri.parse('${AppConfig.snackOrders}/$orderId'),
+        headers: const {'Accept': 'application/json'},
+      );
+
+      if (response.statusCode == 200) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Order marked as received")),
+        );
+
+        setState(() {
+          _ordersFuture = _fetchOrders();
+        });
+      } else {
+        throw Exception("Failed to update order");
+      }
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("Error: $e")),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: Stack(
-        children: [
-          Container(
-            decoration: const BoxDecoration(
-              image: DecorationImage(
-                image: AssetImage("assets/images/B05B1052-49AE-412B-822C-32F833771C6D.jpeg"),
-                fit: BoxFit.cover,
-              ),
-            ),
-          ),
-          Container(color: Colors.black.withOpacity(0.65)),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                children: [
-                  const Text(
-                    "Your Snack Orders",
-                    style: TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                      fontFamily: 'PlayfairDisplay',
+      appBar: AppBar(
+        title: const Text("Snack Orders"),
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: FutureBuilder<List<Map<String, dynamic>>>(
+          future: _ordersFuture,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
+
+            if (snapshot.hasError) {
+              return Center(
+                child: Text(
+                  snapshot.error.toString(),
+                  style: const TextStyle(color: Colors.red),
+                ),
+              );
+            }
+
+            final orders = snapshot.data ?? [];
+
+            if (orders.isEmpty) {
+              return const Center(
+                child: Text("No snack orders found"),
+              );
+            }
+
+            return ListView.builder(
+              itemCount: orders.length,
+              itemBuilder: (context, index) {
+                final order = orders[index];
+                final items = order['items'] ?? [];
+                final status = order['status'] ?? 'pending';
+                final total = order['total'] ?? 0;
+                final id = order['id'];
+
+                final isAccepted = status == 'accepted';
+
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          isAccepted ? "Status: Accepted" : "Status: Requested",
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: isAccepted ? Colors.green : Colors.orange,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        ...items.map<Widget>((item) {
+                          return Text(
+                            "${item['snack']} × ${item['quantity']} = ₹${item['cost']}",
+                          );
+                        }).toList(),
+                        const SizedBox(height: 8),
+                        Text(
+                          "Total: ₹$total",
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        if (isAccepted && id != null)
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton.icon(
+                              icon: const Icon(Icons.check),
+                              label: const Text("Mark as received"),
+                              onPressed: () => _confirmReceived(id),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 20),
-                  Expanded(
-                    child: FutureBuilder<List<Map<String, dynamic>>>(
-                      future: _fetchOrders(),
-                      builder: (context, snapshot) {
-                        if (snapshot.connectionState == ConnectionState.waiting) {
-                          return const Center(child: CircularProgressIndicator());
-                        }
-
-                        if (snapshot.hasError) {
-                          return Center(
-                            child: Text(
-                              "Something went wrong: ${snapshot.error}",
-                              style: const TextStyle(color: Colors.red),
-                            ),
-                          );
-                        }
-
-                        final orders = snapshot.data ?? [];
-
-                        if (orders.isEmpty) {
-                          return const Center(
-                            child: Text(
-                              "No active snack orders found.",
-                              style: TextStyle(color: Colors.white70),
-                            ),
-                          );
-                        }
-
-                        return ListView.builder(
-                          itemCount: orders.length,
-                          itemBuilder: (context, index) {
-                            final order = orders[index];
-                            final items = order['items'] as List<dynamic>? ?? [];
-                            final total = order['total'] ?? 0;
-                            final status = order['status'] ?? 'pending';
-                            final id = order['id'];
-
-                            final isAccepted = status == 'accepted';
-                            final statusText = isAccepted ? "✅ Confirmed" : "⏳ Requested";
-
-                            return Card(
-                              color: Colors.white.withOpacity(0.95),
-                              elevation: 4,
-                              margin: const EdgeInsets.only(bottom: 16),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.all(16),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text("Status: $statusText",
-                                        style: const TextStyle(fontWeight: FontWeight.bold)),
-                                    const SizedBox(height: 8),
-                                    ...items.map((item) {
-                                      final snack = item['snack'] ?? 'Unknown';
-                                      final quantity = item['quantity'] ?? 0;
-                                      final cost = item['cost'] ?? 0;
-                                      return Text("$snack × $quantity = ₹$cost");
-                                    }),
-                                    const SizedBox(height: 8),
-                                    Text("Total: ₹$total",
-                                        style: const TextStyle(fontWeight: FontWeight.bold)),
-                                    if (isAccepted && id != null)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 12),
-                                        child: ElevatedButton.icon(
-                                          icon: const Icon(Icons.check),
-                                          label: const Text("Mark as Received"),
-                                          onPressed: () => _confirmReceived(context, id),
-                                          style: ElevatedButton.styleFrom(
-                                            backgroundColor: Colors.amber.shade100,
-                                            foregroundColor: Colors.black,
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius: BorderRadius.circular(12),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        );
-                      },
-                    ),
-                  )
-                ],
-              ),
-            ),
-          ),
-        ],
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }

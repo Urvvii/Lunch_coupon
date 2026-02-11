@@ -1,117 +1,170 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'dart:convert';
+import 'config.dart';
 
-import 'config.dart'; // Make sure this path is correct based on your project structure
-
-class CouponCount extends StatefulWidget {
+class CouponStatusPage extends StatefulWidget {
   final String employeeId;
 
-  const CouponCount({super.key, required this.employeeId});
+  const CouponStatusPage({
+    super.key,
+    required this.employeeId,
+  });
 
   @override
-  State<CouponCount> createState() => _CouponCountState();
+  State<CouponStatusPage> createState() => _CouponStatusPageState();
 }
 
-class _CouponCountState extends State<CouponCount> {
-  bool _isLoading = true;
-  String? _errorMessage;
-  Map<String, dynamic>? _couponData;
+class _CouponStatusPageState extends State<CouponStatusPage> {
+  bool isLoading = true;
+  String? error;
+
+  String name = '';
+  int couponsUsed = 0;
+  int couponsLeft = 0;
+  int monthlyLimit = 0;
+
+  final Color accentOrange = const Color(0xFFFF715B);
+  final Color backgroundColor = const Color(0xFFFFF7ED);
 
   @override
   void initState() {
     super.initState();
-    _fetchCouponData();
+    _fetchCoupons();
   }
 
-  Future<void> _fetchCouponData() async {
-    final url = Uri.parse('${AppConfig.apiBaseUrl}/api/coupons/${widget.employeeId}');
-
+  Future<void> _fetchCoupons() async {
     try {
-      final response = await http.get(url);
+      final response = await http.get(
+        Uri.parse('${AppConfig.apiBaseUrl}/api/coupons/${widget.employeeId}'),
+      );
 
       if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+
         setState(() {
-          _couponData = json.decode(response.body);
-          _isLoading = false;
+          name = data['name'] ?? '';
+          couponsUsed = data['couponsUsed'] ?? 0;
+          couponsLeft = data['couponsLeft'] ?? 0;
+          monthlyLimit = data['monthlyLimit'] ?? 0;
+          isLoading = false;
         });
       } else {
-        setState(() {
-          _errorMessage = "Server error: ${response.statusCode}";
-          _isLoading = false;
-        });
+        throw Exception('Failed to load coupons');
       }
     } catch (e) {
       setState(() {
-        _errorMessage = "Failed to fetch data: $e";
-        _isLoading = false;
+        error = e.toString();
+        isLoading = false;
       });
     }
+  }
+
+  Widget _infoCard(String title, int value, IconData icon) {
+    return Card(
+      elevation: 6,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+        child: Column(
+          children: [
+            Icon(icon, color: accentOrange, size: 32),
+            const SizedBox(height: 12),
+            Text(
+              value.toString(),
+              style: const TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 16,
+                color: Colors.grey,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: backgroundColor,
       appBar: AppBar(
-        title: const Text("Coupons Summary"),
-        backgroundColor: Colors.deepOrange,
+        backgroundColor: accentOrange,
+        title: const Text("Coupon Status"),
+        centerTitle: true,
       ),
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: Image.asset(
-              'assets/images/coupon_bg.jpg',
-              fit: BoxFit.cover,
+      body: isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : error != null
+          ? Center(
+        child: Text(
+          error!,
+          style: const TextStyle(color: Colors.red),
+        ),
+      )
+          : Padding(
+        padding:
+        const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              "Hello, $name 👋",
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.bold,
+              ),
             ),
-          ),
-          Container(
-            color: Colors.black.withOpacity(0.5),
-            child: Center(
-              child: _isLoading
-                  ? const CircularProgressIndicator(color: Colors.orange)
-                  : _errorMessage != null
-                  ? Text(
-                _errorMessage!,
-                style: const TextStyle(color: Colors.white, fontSize: 18),
-                textAlign: TextAlign.center,
-              )
-                  : _buildCouponCard(),
+            const SizedBox(height: 24),
+            GridView.count(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisCount: 2,
+              crossAxisSpacing: 16,
+              mainAxisSpacing: 16,
+              children: [
+                _infoCard(
+                  "Coupons Used",
+                  couponsUsed,
+                  Icons.remove_circle_outline,
+                ),
+                _infoCard(
+                  "Coupons Left",
+                  couponsLeft,
+                  Icons.confirmation_number_outlined,
+                ),
+                _infoCard(
+                  "Monthly Limit",
+                  monthlyLimit,
+                  Icons.calendar_month,
+                ),
+              ],
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCouponCard() {
-    final name = _couponData?['name'] ?? 'Employee';
-    final couponsUsed = _couponData?['couponsUsed'] ?? 0;
-    final couponsLeft = _couponData?['couponsLeft'] ?? 0;
-    final monthlyLimit = _couponData?['monthlyLimit'] ?? 16;
-
-    return Container(
-      padding: const EdgeInsets.all(24),
-      margin: const EdgeInsets.symmetric(horizontal: 24),
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.9),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            "$name's Coupon Summary",
-            style: const TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              color: Colors.deepOrange,
+            const SizedBox(height: 30),
+            Center(
+              child: ElevatedButton.icon(
+                onPressed: _fetchCoupons,
+                icon: const Icon(Icons.refresh),
+                label: const Text("Refresh"),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: accentOrange,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 28, vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                ),
+              ),
             ),
-          ),
-          const SizedBox(height: 24),
-          Text("Coupons Used: $couponsUsed", style: const TextStyle(fontSize: 20)),
-          Text("Coupons Left: $couponsLeft", style: const TextStyle(fontSize: 20)),
-          Text("Monthly Limit: $monthlyLimit", style: const TextStyle(fontSize: 20)),
-        ],
+          ],
+        ),
       ),
     );
   }

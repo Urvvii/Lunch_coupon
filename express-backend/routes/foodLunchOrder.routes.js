@@ -1,7 +1,7 @@
-// routes/foodLunchOrder.routes.js
 const express = require('express');
 const router = express.Router();
-const db = require('../db');
+// ✅ FIX: Import mysqlPool correctly
+const { mysqlPool } = require('../db'); 
 
 // POST /order-food-lunch - Create a new food lunch order
 router.post('/order-food-lunch', async (req, res) => {
@@ -19,11 +19,11 @@ router.post('/order-food-lunch', async (req, res) => {
       return res.status(400).json({ error: 'employee_id, name and quantity are required' });
     }
 
-    // Set today's date as YYYY-MM-DD string
-    const today = new Date().toISOString().split('T')[0];
+    // ✅ FIX: Use local date to avoid timezone offset issues
+    const today = new Date().toLocaleDateString('en-CA'); // Formats as YYYY-MM-DD
 
-    // Insert the new order
-    const [result] = await db.query(
+    // ✅ FIX: Use mysqlPool instead of db
+    const [result] = await mysqlPool.query(
       `INSERT INTO food_lunch_orders 
        (employee_id, name, quantity, order_type, room_number, delivery_time, date, status, created_at) 
        VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', NOW())`,
@@ -32,23 +32,23 @@ router.post('/order-food-lunch', async (req, res) => {
 
     res.status(201).json({ success: true, orderId: result.insertId });
   } catch (err) {
-    console.error('Error creating food lunch order:', err);
-    res.status(500).json({ error: 'Internal server error' });
+    console.error('❌ Error creating food lunch order:', err);
+    res.status(500).json({ error: 'Internal server error', details: err.message });
   }
 });
 
-// GET: admin -> all food lunch orders with details
+// GET: admin -> all food lunch orders
 router.get('/details', async (req, res) => {
   try {
-    const [rows] = await db.query(
+    const [rows] = await mysqlPool.query(
       `SELECT id, employee_id, name, quantity, order_type, room_number, 
-              TIME_FORMAT(delivery_time, '%H:%i') AS delivery_time, date, created_at, status, last_scanned
+              TIME_FORMAT(delivery_time, '%H:%i') AS delivery_time, date, created_at, status
        FROM food_lunch_orders
        ORDER BY created_at DESC`
     );
     res.json(rows);
   } catch (err) {
-    console.error('Error fetching food lunch details:', err);
+    console.error('❌ Error fetching food lunch details:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
@@ -56,8 +56,8 @@ router.get('/details', async (req, res) => {
 // GET: admin -> pending food requests for TODAY
 router.get('/requests', async (req, res) => {
   try {
-    const today = new Date().toISOString().split('T')[0];
-    const [rows] = await db.query(
+    const today = new Date().toLocaleDateString('en-CA');
+    const [rows] = await mysqlPool.query(
       `SELECT id, employee_id, name, quantity, order_type, room_number, 
               TIME_FORMAT(delivery_time, '%H:%i') AS delivery_time, date, created_at, status
        FROM food_lunch_orders
@@ -67,7 +67,7 @@ router.get('/requests', async (req, res) => {
     );
     res.json(rows);
   } catch (err) {
-    console.error('Error fetching food lunch requests:', err);
+    console.error('❌ Error fetching food lunch requests:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
@@ -80,29 +80,32 @@ router.patch('/:id/status', async (req, res) => {
     if (!['accepted', 'rejected'].includes(status)) {
       return res.status(400).json({ error: 'Invalid status' });
     }
-    await db.query('UPDATE food_lunch_orders SET status = ? WHERE id = ?', [status, orderId]);
-    const [rows] = await db.query('SELECT id, employee_id, name, quantity, order_type, room_number, date, status FROM food_lunch_orders WHERE id = ?', [orderId]);
+    await mysqlPool.query('UPDATE food_lunch_orders SET status = ? WHERE id = ?', [status, orderId]);
+    const [rows] = await mysqlPool.query('SELECT * FROM food_lunch_orders WHERE id = ?', [orderId]);
     res.json({ success: true, order: rows[0] });
   } catch (err) {
-    console.error('Error updating food lunch status:', err);
+    console.error('❌ Error updating food lunch status:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
 
-// POST: user -> mark delivered (only if accepted)
+// POST: user -> mark delivered
 router.post('/:id/mark-delivered', async (req, res) => {
   try {
     const orderId = req.params.id;
-    const [rows] = await db.query('SELECT status FROM food_lunch_orders WHERE id = ?', [orderId]);
+    const [rows] = await mysqlPool.query('SELECT status FROM food_lunch_orders WHERE id = ?', [orderId]);
+    
     if (rows.length === 0) return res.status(404).json({ error: 'Order not found' });
+    
     const current = rows[0].status;
     if (current !== 'accepted') {
       return res.status(400).json({ error: `Order must be accepted before marking delivered. Current: ${current}` });
     }
-    await db.query('UPDATE food_lunch_orders SET status = ?, delivered_at = NOW() WHERE id = ?', ['delivered', orderId]);
+    
+    await mysqlPool.query('UPDATE food_lunch_orders SET status = ?, delivered_at = NOW() WHERE id = ?', ['delivered', orderId]);
     return res.json({ success: true, message: 'Order marked as delivered' });
   } catch (err) {
-    console.error('Error marking food delivered:', err);
+    console.error('❌ Error marking food delivered:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
@@ -113,8 +116,8 @@ router.get('/status', async (req, res) => {
     const { employeeId } = req.query;
     if (!employeeId) return res.status(400).json({ error: 'employeeId required' });
 
-    const today = new Date().toISOString().split('T')[0];
-    const [rows] = await db.query(
+    const today = new Date().toLocaleDateString('en-CA');
+    const [rows] = await mysqlPool.query(
       `SELECT id, quantity, order_type, room_number, TIME_FORMAT(delivery_time, '%H:%i') AS delivery_time, status
        FROM food_lunch_orders
        WHERE employee_id = ? AND date = ?
@@ -124,10 +127,9 @@ router.get('/status', async (req, res) => {
 
     return res.json({ order: rows[0] || null });
   } catch (err) {
-    console.error('Error fetching food status:', err);
+    console.error('❌ Error fetching food status:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
 
 module.exports = router;
-

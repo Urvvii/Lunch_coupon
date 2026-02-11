@@ -1,16 +1,18 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'dart:convert';
 import '../config.dart';
 
 class FruitLunchOrdersPage extends StatefulWidget {
-  const FruitLunchOrdersPage({Key? key}) : super(key: key);
+  const FruitLunchOrdersPage({super.key});
 
   @override
-  State<FruitLunchOrdersPage> createState() => _FruitLunchOrdersPageState();
+  State<FruitLunchOrdersPage> createState() =>
+      _FruitLunchOrdersPageState();
 }
 
-class _FruitLunchOrdersPageState extends State<FruitLunchOrdersPage> {
+class _FruitLunchOrdersPageState
+    extends State<FruitLunchOrdersPage> {
   List<dynamic> orders = [];
   bool isLoading = true;
   String? error;
@@ -28,49 +30,94 @@ class _FruitLunchOrdersPageState extends State<FruitLunchOrdersPage> {
     });
 
     try {
-      final res = await http.get(Uri.parse(AppConfig.fruitLunchOrdersDetails));
-      if (res.statusCode == 200) {
-        orders = json.decode(res.body);
+      final uri = Uri.parse(AppConfig.fruitLunchOrdersDetails);
+      final res = await http.get(uri);
+
+      debugPrint('📡 GET $uri');
+      debugPrint('📦 STATUS ${res.statusCode}');
+      debugPrint('📦 CONTENT-TYPE ${res.headers['content-type']}');
+      debugPrint('📦 BODY ${res.body}');
+
+      if (res.statusCode != 200) {
+        throw Exception('Server error ${res.statusCode}');
+      }
+
+      final contentType = res.headers['content-type'] ?? '';
+      if (!contentType.contains('application/json')) {
+        throw Exception('Server returned non-JSON response');
+      }
+
+      final decoded = json.decode(res.body);
+
+      if (decoded is List) {
+        orders = decoded;
+      } else if (decoded is Map && decoded['orders'] is List) {
+        orders = decoded['orders'];
       } else {
-        error = 'Server error: ${res.statusCode}';
+        orders = [];
       }
     } catch (e) {
-      error = 'Network/error: $e';
+      error = e.toString();
+      orders = [];
     } finally {
-      setState(() {
-        isLoading = false;
-      });
+      setState(() => isLoading = false);
     }
   }
 
   Widget _buildTile(dynamic o) {
-    final name = o['name'] ?? 'Unknown';
-    final empId = o['employee_id'] ?? 'N/A';
-    final qty = o['quantity']?.toString() ?? '1';
-    final orderType = o['order_type'] ?? 'N/A';
-    final room = o['room_number'] ?? '-';
-    final deliveryTime = o['delivery_time'] ?? '-';
+    final empId = o['employeeId'] ?? o['employee_id'] ?? 'N/A';
+    final orderType = o['orderType'] ?? o['order_type'] ?? 'N/A';
+    final room = o['room'] ?? o['room_number'] ?? '-';
+    final deliveryTime =
+        o['deliveryTime'] ?? o['delivery_time'] ?? '-';
     final date = o['date'] ?? '';
-    final created = o['created_at'] ?? '';
+    final created = o['createdAt'] ?? o['created_at'] ?? '';
+
+    final List items = o['items'] is List
+        ? o['items']
+        : [
+      {
+        'name': o['name'] ?? 'Fruit Lunch',
+        'quantity': o['quantity'] ?? 1,
+      }
+    ];
 
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
-      child: ListTile(
-        leading: const Icon(Icons.fastfood, color: Colors.green),
-        title: Text('$name • $empId'),
-        subtitle: Column(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Text(
+              'Employee ID: $empId',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 6),
+
+            ...items.map(
+                  (i) => Text('• ${i['name']} × ${i['quantity']}'),
+            ),
+
             const SizedBox(height: 6),
             Text(
-                'Qty: $qty • Type: ${orderType == 'cabin' ? 'Order in Cabin' : (orderType == 'dineIn' ? 'Dine In' : orderType)}'),
+              'Type: ${orderType == 'cabin'
+                  ? 'Order in Cabin'
+                  : orderType == 'dineIn'
+                  ? 'Dine In'
+                  : orderType}',
+            ),
+
             if (orderType == 'cabin')
               Text('Room: $room  • Delivery: $deliveryTime'),
-            if (date.toString().isNotEmpty) Text('Date: $date'),
-            if (created.toString().isNotEmpty) Text('Placed: $created'),
+
+            if (date.toString().isNotEmpty)
+              Text('Date: $date'),
+
+            if (created.toString().isNotEmpty)
+              Text('Placed: $created'),
           ],
         ),
-        isThreeLine: true,
       ),
     );
   }
@@ -79,16 +126,24 @@ class _FruitLunchOrdersPageState extends State<FruitLunchOrdersPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Fruit Lunch — Orders (Details)'),
+        title: const Text('Fruit Lunch — Orders'),
         actions: [
-          IconButton(onPressed: _fetchDetails, icon: const Icon(Icons.refresh))
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: _fetchDetails,
+          ),
         ],
       ),
       body: isLoading
           ? const Center(child: CircularProgressIndicator())
           : error != null
           ? Center(
-          child: Text(error!, style: const TextStyle(color: Colors.red)))
+        child: Text(
+          error!,
+          style: const TextStyle(color: Colors.red),
+          textAlign: TextAlign.center,
+        ),
+      )
           : orders.isEmpty
           ? const Center(child: Text('No orders yet.'))
           : RefreshIndicator(

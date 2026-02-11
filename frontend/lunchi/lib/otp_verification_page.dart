@@ -1,20 +1,17 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import 'login_page.dart';
+import 'config.dart';
 
 class OTPVerificationPage extends StatefulWidget {
   final String empId;
-  final String name;
-  final String department;
   final String phone;
 
   const OTPVerificationPage({
     super.key,
     required this.empId,
-    required this.name,
-    required this.department,
     required this.phone,
   });
 
@@ -25,162 +22,124 @@ class OTPVerificationPage extends StatefulWidget {
 class _OTPVerificationPageState extends State<OTPVerificationPage> {
   final TextEditingController otpController = TextEditingController();
 
-  String verificationId = '';
   bool isLoading = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _sendOTP();
-  }
+  static const sjvnBlue = Color(0xFF0A4DA2);
+  static const sjvnLightBlue = Color(0xFFE8F0FF);
 
-  void _showMessage(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-  }
-
-  Future<void> _sendOTP() async {
-    setState(() => isLoading = true);
-    await FirebaseAuth.instance.verifyPhoneNumber(
-      phoneNumber: widget.phone,
-      verificationCompleted: (PhoneAuthCredential credential) async {
-        // Auto-verification on Android (optional)
-      },
-      verificationFailed: (FirebaseAuthException e) {
-        _showMessage("Verification failed: ${e.message}");
-        setState(() => isLoading = false);
-      },
-      codeSent: (String verId, int? resendToken) {
-        setState(() {
-          verificationId = verId;
-          isLoading = false;
-        });
-        _showMessage("OTP sent to ${widget.phone}");
-      },
-      codeAutoRetrievalTimeout: (String verId) {
-        verificationId = verId;
-      },
+  void _show(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), backgroundColor: Colors.red),
     );
   }
 
-  Future<void> _verifyOTP() async {
+  Future<void> _verifyOtp() async {
     final otp = otpController.text.trim();
-    if (otp.isEmpty) {
-      _showMessage("Enter OTP");
+
+    if (otp.length != 6) {
+      _show("Enter valid 6-digit OTP");
       return;
     }
 
     setState(() => isLoading = true);
+
     try {
-      final PhoneAuthCredential credential = PhoneAuthProvider.credential(
-        verificationId: verificationId,
-        smsCode: otp,
+      final res = await http.post(
+        Uri.parse('${AppConfig.apiBaseUrl}/api/auth/verify-otp'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          "employeeId": widget.empId,
+          "phone": widget.phone,
+          "otp": otp,
+        }),
       );
 
-      final UserCredential result = await FirebaseAuth.instance.signInWithCredential(credential);
-      final User? user = result.user;
+      final body = jsonDecode(res.body);
 
-      if (user != null) {
-        final existing = await FirebaseFirestore.instance
-            .collection('users')
-            .where('id', isEqualTo: widget.empId)
-            .get();
-
-        if (existing.docs.isNotEmpty && existing.docs.first.data().containsKey('phone')) {
-          _showMessage("This Employee ID is already registered.");
-          setState(() => isLoading = false);
-          return;
-        }
-
-        await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-          'id': widget.empId,
-          'name': widget.name,
-          'department': widget.department,
-          'phone': widget.phone,
-          'isAdmin': false,
-          'createdAt': Timestamp.now(),
-          'phoneVerified': true,
-        });
-
-        _showMessage("Phone verified. Account created!");
+      if (res.statusCode == 200 &&
+          (body['success'] == true || body['verified'] == true)) {
+        // ✅ OTP VERIFIED → GO TO LOGIN
         Navigator.pushAndRemoveUntil(
           context,
           MaterialPageRoute(builder: (_) => const LoginPage()),
               (route) => false,
         );
+      } else {
+        _show(body['message'] ?? "Invalid OTP");
       }
-    } catch (e) {
-      _showMessage("OTP Verification failed: ${e.toString()}");
+    } catch (_) {
+      _show("Cannot reach server");
+    } finally {
+      if (mounted) setState(() => isLoading = false);
     }
-    setState(() => isLoading = false);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Stack(
-        children: [
-          Image.asset(
-            "assets/images/8BAE09D1-7DE6-42A7-BD6E-D33305007554.jpeg",
-            fit: BoxFit.cover,
-            width: double.infinity,
-            height: double.infinity,
-          ),
-          Container(color: Colors.black.withOpacity(0.5)),
-          Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Column(
-                children: [
-                  const Text(
-                    "Verify Phone",
-                    style: TextStyle(
-                      fontSize: 32,
-                      color: Colors.amberAccent,
-                      fontFamily: 'PlayfairDisplay',
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  const Text(
-                    "Enter the OTP sent to your phone number",
-                    style: TextStyle(color: Colors.white70, fontSize: 16),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 20),
-                  TextField(
-                    controller: otpController,
-                    keyboardType: TextInputType.number,
-                    style: const TextStyle(color: Colors.black),
-                    decoration: InputDecoration(
-                      labelText: "OTP",
-                      prefixIcon: const Icon(Icons.sms),
-                      filled: true,
-                      fillColor: Colors.white.withOpacity(0.9),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  ElevatedButton.icon(
-                    onPressed: isLoading ? null : _verifyOTP,
-                    icon: const Icon(Icons.verified),
-                    label: const Text("Verify & Create Account"),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: Colors.black87,
-                      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 24),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: isLoading ? null : _sendOTP,
-                    child: const Text("Resend OTP", style: TextStyle(color: Colors.white70)),
-                  ),
-                  if (isLoading) const Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()),
-                ],
+      appBar: AppBar(
+        backgroundColor: sjvnBlue,
+        title: const Text("OTP Verification"),
+      ),
+      body: Container(
+        color: sjvnLightBlue,
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.lock, size: 60, color: sjvnBlue),
+            const SizedBox(height: 20),
+
+            Text(
+              "Enter OTP",
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.bold,
+                color: sjvnBlue,
               ),
             ),
-          ),
-        ],
+            const SizedBox(height: 8),
+
+            Text(
+              "OTP sent to ${widget.phone}",
+              style: const TextStyle(color: Colors.black54),
+            ),
+
+            const SizedBox(height: 30),
+
+            TextField(
+              controller: otpController,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              textAlign: TextAlign.center,
+              decoration: InputDecoration(
+                counterText: "",
+                hintText: "••••••",
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 30),
+
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: sjvnBlue,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                ),
+                onPressed: isLoading ? null : _verifyOtp,
+                child: isLoading
+                    ? const CircularProgressIndicator(color: Colors.white)
+                    : const Text("Verify OTP"),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
